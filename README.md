@@ -8,14 +8,14 @@ It is aimed at low-sophistication adversaries (e.g. casual border inspections) w
 
 ## How it works
 
-nbd-steg exposes a single virtual block device backed by one or more "carrier" files. Reads and writes are translated into the appropriate carrier at the appropriate offset, so the fragments appear to the application as one contiguous volume.
+nbd-steg exposes a single virtual block device backed by one or more fragments. Reads and writes are translated into the appropriate fragment at the appropriate offset, so the fragments appear to the application as one contiguous volume.
 
-Two carrier types are supported:
+Two fragment types are supported:
 
-- **`.gguf`** — data is embedded steganographically inside a structurally valid GGUF file disguised as a tiny Qwen3 model (`n_embd=2`, `n_head=1`, `n_layer=1`, `n_vocab=2`). The hidden region is carved out of oversized FFN tensors. On first use nbd-steg creates the carrier and records the hidden region; on later runs it parses the file to recover the stored offset and size. This is the stealthier option.
-- **Raw files** (any other extension, or none) — the file is simply truncated to the declared `size` and used directly. No steganography is performed; the carrier is obviously the wrong size.
+- **`.gguf`** — data is embedded steganographically inside a structurally valid GGUF file disguised as a tiny Qwen3 model (`n_embd=2`, `n_head=1`, `n_layer=1`, `n_vocab=2`). The hidden region is carved out of oversized FFN tensors. On first use nbd-steg creates the fragment and records the hidden region; on later runs it parses the file to recover the stored offset and size.
+- **Raw files** (any other extension, or none) — the file is simply truncated to the declared `size` and used directly. No steganography is performed.
 
-Multiple carriers can be chained; they are concatenated in the order given.
+Multiple fragments can be chained; they are concatenated in the order given.
 
 ## Building from source
 
@@ -51,24 +51,24 @@ Then attach a client (requires root, and `/dev/nbd0` must be free):
 nbd-client -u /tmp/very_secret_socket.sock /dev/nbd0
 ```
 
-The example above creates two carrier files, `one.gguf` and `two.gguf`, 100 MB each. nbd-steg handles addressing so that the fragments appear as a single contiguous volume to the application.
+The example above creates two fragment files, `one.gguf` and `two.gguf`, 100 MB each. nbd-steg handles addressing so that the fragments appear as a single contiguous volume to the application.
 
 It is recommended to layer LUKS on top of the resulting block device, because nbd-steg does not currently implement encryption.
 
 ### Configuration reference
 
-The plugin accepts the following keys, which may be repeated to chain carriers:
+The plugin accepts the following keys, which may be repeated to chain fragments:
 
 | Key | Description |
 |-----|-------------|
-| `size=` | Size of the **next** carrier (e.g. `100M`). Must precede each `file=`. |
-| `file=` | Path to a carrier file. A `.gguf` extension embeds data steganographically; any other extension (or none) is treated as a raw carrier. |
+| `size=` | Size of the **next** fragment (e.g. `100M`). Must precede each `file=`. |
+| `file=` | Path to a fragment file. A `.gguf` extension embeds data steganographically; any other extension (or none) is treated as a raw fragment. |
 
 `size=` must always be specified before its corresponding `file=`; otherwise the plugin reports an error.
 
 ## LLM usage
 
-LLMs were used to generate `steg_gguf.h`, `scramble.py`, and parts of `main.c`. Every site that used an LLM is marked with the `VIBECODED` C macro. The macro serves two roles: it token-glues the `#include`s of generated headers (`#include VIBECODED "steg_gguf.h"`) and prefixes the generated `fastfetch_plugin_setup()` function. To remove all AI-generated code, delete the `#define VIBECODED` line in `main.c` and follow the resulting compiler errors (or `grep VIBECODED`) to review each site.
+LLMs were used to generate `steg_gguf.h`, `scramble.py`, and parts of `main.c`. Every site that used an LLM is marked with the `VIBECODED` C macro. To remove all AI-generated code, delete the `#define VIBECODED` line in `main.c` and follow the resulting compiler errors (or `grep VIBECODED`) to review each site.
 
 ## Camouflage
 
@@ -88,9 +88,10 @@ The NBD minor number defaults to `0` and can be overridden with the `PLUGIN_MAX_
 ## Limitations
 
 - **No encryption.** Use LUKS or equivalent on top of the block device.
-- **Detectable carriers.** A raw carrier is obviously oversized; even `.gguf` carriers may exhibit anomalies under scrutiny.
+- **Modification date is not hidden.**
+- **Fragments are easy to detect under scrutiny.**
 - **Detectable server.** While `nbdkit` is running it is visible in the process table and via the Unix socket it listens on.
-- **No integrity protection.** Corruption of a carrier can destroy the hidden volume.
+- **No integrity protection.** Corruption of a fragment can destroy the hidden volume.
 
 ## License
 
